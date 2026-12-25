@@ -106,6 +106,19 @@ screenshot and send it to Claude. Red lines are problems:
 - **Music: couldn't load:** the reason is shown in brackets. **Music: off** means the speaker button is set to
   sound effects only, or to silent.
 
+### 1.4 Buy things on a real iPhone or iPad
+Do this in TestFlight before every submission. A computer can't show Apple's real payment sheet, so this is the only
+way to see it. In TestFlight you're never charged. Start a screen recording first (Control Center › Record).
+1. Delete the app, then install the new build from TestFlight.
+2. **Shop › 5 wasabi.** Apple's payment sheet must appear **before** the wasabi is added. Confirm it: +5 wasabi.
+3. **5 wasabi again.** The payment sheet must appear again. This time close it: nothing is added.
+4. **Join Ken's Club.** The payment sheet appears; confirm it and the button says "You're a member".
+   If it says *"already active on your account"* instead, your Apple Account still has a test subscription from an
+   earlier build. That's correct: Apple doesn't sell the same subscription twice. TestFlight subscriptions renew
+   daily and end within a week.
+5. If a purchase ever says *"The store sent back an earlier purchase"*, no payment sheet was shown and nothing was
+   given. Don't submit; send Claude the screenshot of **Shop › Shop or ads not working?**
+
 ---
 
 ## Part 2. The release build
@@ -288,6 +301,7 @@ IN-APP PURCHASES: tap Shop (top right of the main screen).
 - Consumables: 5 wasabi (wasabi_5), 10 hints (hints_10) and four yen packs for station improvements (yen_40k, yen_250k, yen_600k, yen_1500k).
 - Ken's starter pack (starter_pack) is a one-time offer. It appears in the shop, and on a one-time sheet, once the player reaches level 5.
 - "Restore purchases" is at the bottom of the shop.
+- Every purchase opens Apple's payment sheet, and the item is added only after it is confirmed. The one exception: if the Apple Account already has an active Ken's Club subscription (for example from an earlier review), tapping Join says it is already active and nothing is charged.
 
 ADS: Google AdMob. Rewarded ads are optional (Shop > Watch a short ad), and an occasional ad plays between levels. Ken's Club members see no ads. Apple's App Tracking Transparency prompt is shown before any ad is requested; in the EEA and UK, Google's consent form appears first, and the shop then offers "Ad privacy choices".
 

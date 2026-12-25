@@ -31,6 +31,8 @@ The web game wrapped with [Capacitor](https://capacitorjs.com), the same code fo
 - **Safe areas.** The top bar, sheets and board stay clear of the Dynamic Island and the home bar. iOS runs in
   light mode, so the status bar text stays dark.
 - **`test/app-check.cjs`** checks all of this in a browser, with stand-ins for the phone plugins.
+- **`test/purchase-check.cjs`** plays through every answer the App Store can give to a purchase, including an earlier
+  transaction with no payment sheet (App Review, guideline 2.1(b)): nothing counts as a new purchase without one.
 
 Not tested yet: on real phones, against real store and ad accounts, and with Firebase. Those need the accounts below.
 
@@ -135,3 +137,4 @@ to recheck the app (it needs Playwright).
 | `assets/` | Icon and launch screen art (`npm run assets` makes every size). `icon-only.png` is the iOS and legacy Android icon; `icon-foreground.png` and `icon-background.png` are the Android adaptive layers (the foreground keeps the art inside a circle mask) |
 | `android/`, `ios/` | The native projects |
 | `test/app-check.cjs` | Browser checks of the app build |
+| `test/purchase-check.cjs` | Browser checks of the shop against a pretend App Store |

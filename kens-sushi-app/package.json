@@ -5,6 +5,7 @@
   "description": "Ken's Sushi for the App Store and Google Play: the web game wrapped with Capacitor.",
   "scripts": {
     "build": "node scripts/build-web.mjs",
+    "test": "npm run build && node test/purchase-check.cjs && node test/app-check.cjs",
     "sync": "npm run build && node scripts/native-config.mjs && npx cap sync",
     "release": "KEN_RELEASE=1 npm run sync",
     "ios": "npm run sync && npx cap open ios",

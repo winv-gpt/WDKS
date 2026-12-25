@@ -1495,6 +1495,12 @@ const JA_TEXT = {
 "Check again":"もう一度チェック",
 "Check your connection and try again.":"接続を確認して、もう一度お試しください。",
 "Checking your purchases…":"購入を確認しています…",
+"Opening the App Store…":"App Storeを開いています…",
+"Opening Google Play…":"Google Playを開いています…",
+"This purchase is waiting for approval.":"この購入は承認待ちです。",
+"Ken’s Club is already active on your account. You haven’t been charged again.":"ケンズクラブはすでに有効です。追加の請求はありません。",
+"The store sent back an earlier purchase, so nothing was added and you haven’t been charged. Close the app, open it and try again.":"ストアから以前の購入が返されたため、何も追加されず、請求もありません。アプリを開き直して、もう一度お試しください。",
+"your earlier purchase has arrived. You haven’t been charged again.":"以前の購入が届きました。追加の請求はありません。",
 "Chef Ken slides you a dab of wasabi.":"ケン大将がわさびをちょこっと分けてくれました。",
 "Chef Ken.":"ケン。",
 "Chefs score the surface with fine cuts to make it tender.":"職人は表面に細かい切れ目を入れて、やわらかくします。",
@@ -5854,7 +5860,7 @@ function renderShop(){
   const k = +S.cfg.rewardWasabi;
   $('adOffer').textContent = 'Free · +' + k + ' wasabi';
   const pl = document.querySelector('[data-sku="plus"]'), trialDays = Math.ceil(((S.trialUntil || 0) - Date.now()) / 864e5);
-  pl.disabled = !!S.plus; pl.textContent = S.plus ? 'You’re a member' : club() ? 'Keep Ken’s Club · ' + ((APP && APP.store && APP.store.price('plus')) || '$2.99') + ' a month' : 'Join Ken’s Club';
+  pl.disabled = !!S.plus || !!buying; pl.textContent = S.plus ? 'You’re a member' : club() ? 'Keep Ken’s Club · ' + ((APP && APP.store && APP.store.price('plus')) || '$2.99') + ' a month' : 'Join Ken’s Club';
   $('clubFine').textContent = S.plus ? 'Thank you for being a member.' : club() ? 'Your trial ends in ' + trialDays + ' ' + plural(trialDays, 'day', 'days') + '. Join to keep everything.' : 'Cancel any time.';
   $('clubCard').classList.toggle('member', !!S.plus);
   if (APP) $('adPrivacyWrap').hidden = !(APP.ads && APP.ads.privacyChoices && APP.ads.privacyChoices.available());   // Europe: change ad consent any time
@@ -5867,17 +5873,31 @@ function renderShop(){
     $('clubTerms').innerHTML = 'Renews automatically at ' + esc(cp || '$2.99') + ' a month until you cancel. Cancel at least 24 hours before it renews, in your ' + where + ' account settings.' + (legal ? ' ' + legal : '');
   }
 }
+let buying = '';   // the purchase the store is working on: one at a time, and the buy buttons wait for it
+function buyButtons(){ document.querySelectorAll('[data-sku], #starterBuy').forEach(b => { b.disabled = !!buying || (b.dataset.sku === 'plus' && !!S.plus); }); }
+// Answers true once the item has been handed over
 function buy(sku){
   const p = PRODUCTS[sku];
-  if (!p) return;
-  if (APP){   // in the app nothing is ever granted without the store's confirmation
-    if (!APP.store){ toast('The shop can’t be reached right now. Try again in a moment.'); return; }
-    APP.store.buy(sku).then(ok => { if (ok) grant(sku, true); }, () => toast('The purchase didn’t go through. You haven’t been charged.'));
-    return;
-  }
-  grant(sku, false);
+  if (!p || buying) return Promise.resolve(false);
+  if (!APP){ grant(sku, false); return Promise.resolve(true); }
+  // in the app nothing is ever granted without the store's confirmation of a purchase the player made
+  if (!APP.store){ toast('The shop can’t be reached right now. Try again in a moment.'); return Promise.resolve(false); }
+  if (sku === 'plus') S.clubAsked = true;
+  buying = sku; buyButtons(); toast(APP.platform === 'android' ? 'Opening Google Play…' : 'Opening the App Store…');
+  return APP.store.buy(sku).then(how => {
+    if (how === 'already'){ S.plus = true; save(); renderTea(); renderWallet(); toast('Ken’s Club is already active on your account. You haven’t been charged again.', 6000); }
+    else if (how) grant(sku, true, how === 'owed');
+    else $('toast').hidden = true;
+    return !!how;
+  }, e => {
+    const kind = e && e.kind;
+    if (kind === 'pending') toast('This purchase is waiting for approval.', 5000);
+    else if (kind === 'old') toast('The store sent back an earlier purchase, so nothing was added and you haven’t been charged. Close the app, open it and try again.', 8000);
+    else toast('The purchase didn’t go through. Try again in a moment.', 4000);
+    return false;
+  }).then(done => { buying = ''; buyButtons(); renderShop(); return done; });
 }
-function grant(sku, real){
+function grant(sku, real, owed){
   const p = PRODUCTS[sku];
   if (p.till){ S.till = (S.till || 0) + p.till; S.stats.tillPacks = (S.stats.tillPacks || 0) + 1; S.stats.tillBought = (S.stats.tillBought || 0) + p.till; renderResto(); }
   if (sku === 'wasabi5') S.wasabi += 5;
@@ -5886,7 +5906,8 @@ function grant(sku, real){
   if (sku === 'starter'){ S.wasabi += 10; S.hints += 10; S.trialUntil = Math.max(S.trialUntil || 0, Date.now()) + 3 * 864e5; S.starterBought = true; renderTea(); }
   S.stats.iap += p.price;
   track('purchase', p.name + ' · $' + p.price.toFixed(2));
-  toast(real ? p.name + ': thank you!' : p.name + ': simulated purchase, nothing charged');
+  if (owed) toast(p.name + ': your earlier purchase has arrived. You haven’t been charged again.', 6000);
+  else toast(real ? p.name + ': thank you!' : p.name + ': simulated purchase, nothing charged');
   renderShop(); renderWallet(); renderBiz(); save();
 }
 let adTimer = 0, adFinish = null, adSkipFn = null;
@@ -5941,7 +5962,7 @@ function showNativeAd(kind, then, reward){
   (APP.ads ? APP.ads.show(kind) : Promise.resolve('failed')).then(finish, () => finish('failed'));
 }
 let toastT = 0;
-function toast(msg){ const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2800); }
+function toast(msg, ms){ const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms || 2800); }
 
 // ---------- Events ----------
 function bind(){
@@ -5996,10 +6017,18 @@ function bind(){
     $('restoreBtn').addEventListener('click', () => {
       if (!APP.store) return;
       toast('Checking your purchases…');
-      APP.store.restore().then(info => toast(info && info.club ? 'Ken’s Club is restored.' : 'There are no purchases to restore.'), () => toast('Restoring didn’t work. Check your connection and try again.'));
+      S.clubAsked = true;
+      APP.store.restore().then(info => {
+        if (info && info.club && !S.plus){ S.plus = true; save(); renderTea(); renderWallet(); renderShop(); }
+        toast(info && info.club ? 'Ken’s Club is restored.' : 'There are no purchases to restore.');
+      }, () => toast('Restoring didn’t work. Check your connection and try again.'));
     });
-    // Ken's Club follows the store: it ends if the subscription lapses, and comes back on a new phone
+    // Ken's Club follows the store: it ends if the subscription lapses, and comes back if it's renewed. On a fresh
+    // install it waits for the player to tap Join or Restore purchases: a subscription left on the Apple Account
+    // must never switch itself on (App Review took that for a purchase without a payment sheet).
+    if (S.plus) S.clubAsked = true;
     if (APP.store && APP.store.onChange) APP.store.onChange(info => {
+      if (info && info.club && !S.clubAsked) return renderShop();
       if (info && typeof info.club === 'boolean' && !!S.plus !== info.club){ S.plus = info.club; save(); renderTea(); renderWallet(); }
       renderShop();
     });
@@ -6030,7 +6059,8 @@ function bind(){
   $('notifyYes').addEventListener('click', () => askNotify(starterNext));
   $('notifyNo').addEventListener('click', () => { track('notify_declined', 'soft ask'); starterNext(); });
   $('notifyToggle').addEventListener('click', () => { if (!S.notify) return askNotify(); S.notify = false; save(); track('notify_off', ''); notifySync(); const LN = notifier(); if (LN) LN.getPending().then(p => p && p.notifications && p.notifications.length && LN.cancel({notifications:p.notifications.map(n => ({id:n.id}))})).catch(() => {}); });
-  $('starterBuy').addEventListener('click', () => { buy('starter'); track('starter_bought', 'level ' + S.level); starterNext(); });
+  // the offer stays open until the purchase is settled: paid moves on to the next service, cancelled leaves the choice open
+  $('starterBuy').addEventListener('click', () => { buy('starter').then(done => { if (!done) return; track('starter_bought', 'level ' + S.level); if (openId === 'sheetStarter') starterNext(); }); });
   $('starterNo').addEventListener('click', () => { track('starter_declined', 'level ' + S.level); starterNext(); });
   $('stWasabi').innerHTML = WASABI_ICON; $('stHint').innerHTML = $('hintBtn').querySelector('svg').outerHTML; $('stClub').innerHTML = TEA_ICON;
   $('challengeBtn').addEventListener('click', revealWinnings);

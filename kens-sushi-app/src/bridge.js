@@ -78,6 +78,19 @@ const PRODUCT_IDS = {
   plus: 'kens_club_monthly', starter: 'starter_pack', wasabi5: 'wasabi_5', hints10: 'hints_10',
   yen40k: 'yen_40k', yen250k: 'yen_250k', yen600k: 'yen_600k', yen1500k: 'yen_1500k'
 };
+// Apple can answer a purchase with an EARLIER transaction and no payment sheet (one that was never closed off, or one
+// left on the account), and RevenueCat reports that as a success like any other. So the app remembers which
+// transactions it has seen (seen), and which purchases broke off part-way (owed), and a purchase only counts as a new
+// one when its transaction is new. test/purchase-check.cjs plays through every answer.
+const LEDGER = 'ken.purchases', OLD_MS = 10 * 60e3;
+const ledger = () => { try { return Object.assign({ seen: [], owed: {} }, JSON.parse(localStorage.getItem(LEDGER) || '{}')); } catch (e) { return { seen: [], owed: {} }; } };
+const noteLedger = f => { const l = ledger(); f(l); l.seen = l.seen.slice(-200); try { localStorage.setItem(LEDGER, JSON.stringify(l)); } catch (e) {} };
+// Both dates come from servers, so a phone with the wrong time can't make a new purchase look old. If either is missing, it counts as new.
+const isOld = r => {
+  const t = r.transaction || {}, bought = Date.parse(t.purchaseDate), now = Date.parse(r.customerInfo && r.customerInfo.requestDate);
+  return ledger().seen.includes(t.transactionIdentifier) || (bought && now ? now - bought > OLD_MS : false);
+};
+const buyError = (kind, message) => Object.assign(new Error(message), { kind });
 function makeStore(){
   const rc = CFG.revenuecat || {}, key = platform === 'ios' ? rc.iosKey : rc.androidKey, entitlement = rc.entitlement || 'club';
   const products = {}, listeners = [];
@@ -117,6 +130,8 @@ function makeStore(){
   whenReady().catch(e => log('store unavailable', e && e.message));
   return {
     price: sku => { const p = find(sku); return p ? p.priceString : null; },
+    // 'bought': a new purchase, paid for just now · 'owed': an earlier one that had broken off, delivered now
+    // 'already': Ken's Club is already active on this account · false: cancelled. Anything else throws (with a kind).
     buy: async sku => {
       const id = PRODUCT_IDS[sku];
       D.lastBuy = id + ': starting'; D.lastBuyBad = false;
@@ -124,10 +139,30 @@ function makeStore(){
       let p = find(sku);
       if (!p){ await loadProducts().catch(() => {}); p = find(sku); }
       if (!p){ D.lastBuy = id + ': the store didn’t return this product'; D.lastBuyBad = true; throw new Error('product not found: ' + sku); }
-      try { setClub((await Purchases.purchaseStoreProduct({ product: p })).customerInfo); D.lastBuy = id + ': bought'; return true; }
-      catch (e) {
+      if (sku === 'plus'){   // look for a subscription first: Apple shows no payment sheet for one that's already running
+        try { await within(Purchases.syncPurchases(), 8000); setClub((await within(Purchases.getCustomerInfo(), 8000)).customerInfo); } catch (e) { log('sync failed', why(e)); }
+        if (club){ D.lastBuy = id + ': already active'; return 'already'; }
+      }
+      try {
+        // an earlier transaction came back instead of a payment sheet: RevenueCat has now closed it off, so ask once more
+        for (let go = 0; go < 2; go++){
+          const r = await Purchases.purchaseStoreProduct({ product: p }), tx = (r.transaction || {}).transactionIdentifier;
+          const old = isOld(r), seen = ledger().seen.includes(tx), owed = !!ledger().owed[sku];
+          noteLedger(l => { if (tx && !seen) l.seen.push(tx); if (!old || !seen) delete l.owed[sku]; });
+          setClub(r.customerInfo);
+          if (!old && sku === 'plus' && !club) throw buyError('store', 'paid, but the entitlement “' + entitlement + '” isn’t active');
+          if (!old){ D.lastBuy = id + ': bought'; return 'bought'; }
+          if (sku === 'plus' && club){ D.lastBuy = id + ': already active'; return 'already'; }
+          if (sku !== 'plus' && owed && !seen){ D.lastBuy = id + ': earlier purchase delivered'; return 'owed'; }
+          log('an earlier transaction came back, no payment sheet', id, tx);
+        }
+        throw buyError('old', 'the store returned an earlier transaction and no payment sheet');
+      } catch (e) {
         if (e && (e.userCancelled || (e.data && e.data.userCancelled) || String(e.code) === '1')){ D.lastBuy = id + ': cancelled'; return false; }
-        D.lastBuy = id + ': ' + why(e); D.lastBuyBad = true; throw e;
+        D.lastBuy = id + ': ' + why(e); D.lastBuyBad = true;
+        if (e && String(e.code) === '20') throw buyError('pending', 'waiting for approval');
+        if (!(e && e.kind)) noteLedger(l => { l.owed[sku] = 1; });
+        throw e;
       }
     },
     recheck: async () => { await whenReady(); if (D.missing && D.missing.length) await loadProducts(); },
