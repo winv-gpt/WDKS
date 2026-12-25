@@ -4,7 +4,7 @@ The web game wrapped with [Capacitor](https://capacitorjs.com), the same code fo
 
 ## What's done
 - **App mode in the game.** Only the app turns it on, so the web page is unchanged. In the app:
-  - Hidden: the Business view (test sliders and event log), the "prototype" notes, the claude.ai link, the
+  - Hidden: the Business view (test sliders and event log), the "prototype" notes, the link to the other games, the
     invite offer (nothing pays its reward yet), and the "all five games" Club line.
   - Added: the store's own prices, the subscription terms with Terms and Privacy links, a **Restore purchases**
     button, store links in the share text, and Android's back button closing sheets.

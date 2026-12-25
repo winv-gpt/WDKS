@@ -95,7 +95,7 @@ package is missing, choose **File › Packages › Resolve Package Versions**.
 
 ### 1.3 Run the check
 In the app: **Shop › Shop or ads not working?** (at the bottom of the shop). Wait a few seconds, then take a
-screenshot and send it to Claude. Red lines are problems:
+screenshot. Red lines are problems:
 - **Products: 0 of 8 found:** the App Store isn't returning the products yet. Check 1.1 points 1 and 2. New
   products can take a few hours to appear.
 - **Shop: couldn't start:** usually the RevenueCat key or the In-App Purchase Key (1.1 point 3).
@@ -120,7 +120,7 @@ way to see it. In TestFlight you're never charged. Start a screen recording firs
    Open the app again: the 10 hints are there, once. If they had to arrive late, a message says *"your earlier purchase
    has arrived"*.
 6. If a purchase ever says *"The store sent back an earlier purchase"*, no payment sheet was shown and nothing was
-   given. Don't submit; send Claude the screenshot of **Shop › Shop or ads not working?**
+   given. Don't submit; take a screenshot of **Shop › Shop or ads not working?** and look into it first.
 
 ---
 
@@ -419,7 +419,7 @@ Club), open each product, then **App Store Localization › Add › Japanese**:
 
 ### 3.6 Submit
 Press **Add for Review**, then **Submit to App Review**. Review usually takes 1–2 days, and Apple emails you
-either way. If Apple sends questions or a rejection, paste the message to Claude.
+either way. If Apple sends questions or a rejection, reply in App Store Connect.
 
 ---
 
@@ -427,7 +427,7 @@ either way. If Apple sends questions or a rejection, paste the message to Claude
 1. **App Store Connect:** press **Release This Version**. The app appears on the App Store within a few hours.
 2. **AdMob › Apps › Ken's Sushi (iOS) › App settings › Add app store details:** search for Ken's Sushi and link
    it. AdMob then checks `kenssushi.com/app-ads.txt` (already published) and starts serving full ads.
-3. **kenssushi.com:** Claude swaps "Coming soon" for an App Store button.
+3. **kenssushi.com:** swap "Coming soon" for an App Store button.
 4. **Google Play:** follows once Google's review clears.
 
 ## If "Unable to Add for Review" appears

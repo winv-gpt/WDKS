@@ -3719,6 +3719,8 @@ const SEAT_X = [.34, .53, .72, .91];
 const PRODUCTS = {yen40k:{name:'¥40,000 for station improvements', price:.99, till:40000}, yen250k:{name:'¥250,000 for station improvements', price:4.99, till:250000}, yen600k:{name:'¥600,000 for station improvements', price:9.99, till:600000}, yen1500k:{name:'¥1,500,000 for station improvements', price:19.99, till:1500000}, starter:{name:'Ken’s starter pack', price:1.99}, wasabi5:{name:'5 wasabi', price:.99}, hints10:{name:'10 hints', price:1.99}, plus:{name:"Ken’s Club", price:2.99}};
 const STORE_FEE = 0.15;
 const KEY = 'kenskaiten.v1';
+// Shared rankings, the player's ID and the file saver come from whatever the game runs in: the app, or the web preview's page
+const host = () => window.KEN_HOST || window.claude;
 const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = id => document.getElementById(id);
 const board = $('board');
@@ -5203,8 +5205,8 @@ async function renderLeagueLine(g){
 let DB = null, USER = null, ME = null, rankRows = null, rankNote = '', rankScope = 'league', mergedRemote = false, pushing = false, pushAgain = false, rankGen = 0;
 async function initCloud(){
   try {
-    if (!window.claude || typeof window.claude.use !== 'function'){ leagueReady = true; leagueSettle(); renderRanks(); return; }
-    const res = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+    if (!host() || typeof host().use !== 'function'){ leagueReady = true; leagueSettle(); renderRanks(); return; }
+    const res = await Promise.all([host().use('db'), host().use('user')]);
     DB = res[0]; USER = res[1];
     ME = USER ? await USER.id() : null;
     if (!DB || !ME){ rankNote = DB ? 'Sign in to join the shared ranking. Your takings are kept on this device.' : ''; leagueReady = true; leagueSettle(); renderRanks(); return; }
@@ -5826,7 +5828,7 @@ async function shareWinnings(){
   }
   // 2. the downloads capability (in the app it opens the share sheet with the picture)
   let dl = null;
-  try { dl = window.claude && typeof window.claude.use === 'function' ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
+  try { dl = host() && typeof host().use === 'function' ? await host().use('downloads') : null; } catch (e) { dl = null; }
   if (blob && dl){
     try {
       await dl.save({filename:'kens-sushi-winnings.png', data:blob});
@@ -6154,7 +6156,8 @@ function start(data){
   if (!S.restoOpen){ S.restoOpen = true; S.till = (S.till || 0) + 20000; save(); renderResto(); track('resto_open', 'gift ¥20,000'); setTimeout(() => toast('Station improvements are open: ¥20,000 in the till to start. See them on the home page.'), gift ? 3700 : 900); }
   initCloud();
 }
-if (window.claude && window.claude.hot && typeof window.claude.hot.snapshot === 'function') window.claude.hot.snapshot(() => ({S}));
-window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+const hot = (host() || {}).hot;   // (the web preview keeps the game going when the page is updated)
+if (hot && typeof hot.snapshot === 'function') hot.snapshot(() => ({S}));
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
 })();
 </script>

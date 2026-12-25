@@ -224,7 +224,7 @@ const day = () => { const d = new Date(); return d.getFullYear() + '-' + String(
     await p.click('#checkClose'); await p.waitForTimeout(300); await clearSheets(p);
 
     // the share picture goes to the share sheet
-    await p.evaluate(async () => { const dl = await window.claude.use('downloads'); await dl.save({ filename: 'kens-sushi.png', data: new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }) }); });
+    await p.evaluate(async () => { const dl = await window.KEN_HOST.use('downloads'); await dl.save({ filename: 'kens-sushi.png', data: new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }) }); });
     const sh = await p.evaluate(() => window.__kenLog.filter(x => x[0] === 'write' || x[0] === 'share'));
     ok(sh.length === 2 && sh[1][1][0] === 'file:///cache/kens-sushi.png', 'share picture is saved and handed to the share sheet', sh);
 

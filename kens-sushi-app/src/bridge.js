@@ -1,8 +1,7 @@
 // Ken's Sushi app bridge.
 //
-// The game was built as a web page that runs inside Claude, where `window.claude.use(...)` hands it a shared
-// database (rankings), the player's identity and a file saver. In the app this file stands in for all of that,
-// and adds what a store app needs: saves that the phone won't clear, real purchases (RevenueCat), real ads
+// The game asks its host, `window.KEN_HOST.use(...)`, for a shared database (rankings), the player's identity and a
+// file saver. In the app this file is that host, and it adds what a store app needs: saves that the phone won't clear, real purchases (RevenueCat), real ads
 // (AdMob, with the consent and tracking prompts), the share sheet, Apple's rating prompt, store links and the Android back button.
 //
 // Everything is optional. With nothing configured in app-config.js the game still runs: rankings stay on the
@@ -423,8 +422,8 @@ async function boot(){
   };
   // The game looks for the notifications plugin on Capacitor.Plugins
   if (window.Capacitor && window.Capacitor.Plugins && !window.Capacitor.Plugins.LocalNotifications) window.Capacitor.Plugins.LocalNotifications = LocalNotifications;
-  // What the Claude page provided, from the app instead
-  window.claude = { use: async name => name === 'db' ? (cloud && cloud.db) : name === 'user' ? (cloud && cloud.user) : name === 'downloads' ? downloads : null };
+  // What the game asks its host for
+  window.KEN_HOST = { use: async name => name === 'db' ? (cloud && cloud.db) : name === 'user' ? (cloud && cloud.user) : name === 'downloads' ? downloads : null };
   if (native) App.addListener('backButton', () => {
     const go = document.dispatchEvent(new CustomEvent('ken:back', { cancelable: true }));
     if (go) App.minimizeApp();

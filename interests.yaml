@@ -77,7 +77,7 @@ topics:
     priority: medium
     sources:
       web: [The Verge, TechCrunch, Reuters Technology, Bloomberg Technology]
-      market_data: [daily prices for watchlist]   # Claude Code will pick a data source
+      market_data: [daily prices for watchlist]   # from Yahoo Finance
     watchlist: [AAPL, MSFT, GOOGL, AMZN, META, NVDA, TSLA]
     rules: Top headlines only, plus notable stock moves.
     instant_alert_if: A watchlist stock moves more than 7% in a day, or a major acquisition/antitrust ruling.
