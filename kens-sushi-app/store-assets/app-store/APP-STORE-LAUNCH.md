@@ -116,7 +116,10 @@ way to see it. In TestFlight you're never charged. Start a screen recording firs
    If it says *"already active on your account"* instead, your Apple Account still has a test subscription from an
    earlier build. That's correct: Apple doesn't sell the same subscription twice. TestFlight subscriptions renew
    daily and end within a week.
-5. If a purchase ever says *"The store sent back an earlier purchase"*, no payment sheet was shown and nothing was
+5. **10 hints, then close the app.** Confirm the payment sheet and swipe the app away as soon as Apple shows the tick.
+   Open the app again: the 10 hints are there, once. If they had to arrive late, a message says *"your earlier purchase
+   has arrived"*.
+6. If a purchase ever says *"The store sent back an earlier purchase"*, no payment sheet was shown and nothing was
    given. Don't submit; send Claude the screenshot of **Shop › Shop or ads not working?**
 
 ---
@@ -302,6 +305,7 @@ IN-APP PURCHASES: tap Shop (top right of the main screen).
 - Ken's starter pack (starter_pack) is a one-time offer. It appears in the shop, and on a one-time sheet, once the player reaches level 5.
 - "Restore purchases" is at the bottom of the shop.
 - Every purchase opens Apple's payment sheet, and the item is added only after it is confirmed. The one exception: if the Apple Account already has an active Ken's Club subscription (for example from an earlier review), tapping Join says it is already active and nothing is charged.
+- If a payment finishes later (Ask to Buy is approved, or the connection dropped after paying), the item is added when the payment is confirmed, with the message "your earlier purchase has arrived".
 
 ADS: Google AdMob. Rewarded ads are optional (Shop > Watch a short ad), and an occasional ad plays between levels. Ken's Club members see no ads. Apple's App Tracking Transparency prompt is shown before any ad is requested; in the EEA and UK, Google's consent form appears first, and the shop then offers "Ad privacy choices".
 

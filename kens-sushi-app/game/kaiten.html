@@ -1498,6 +1498,7 @@ const JA_TEXT = {
 "Opening the App Store…":"App Storeを開いています…",
 "Opening Google Play…":"Google Playを開いています…",
 "This purchase is waiting for approval.":"この購入は承認待ちです。",
+"It’ll arrive here once it’s approved.":"承認されると、ここに届きます。",
 "Ken’s Club is already active on your account. You haven’t been charged again.":"ケンズクラブはすでに有効です。追加の請求はありません。",
 "The store sent back an earlier purchase, so nothing was added and you haven’t been charged. Close the app, open it and try again.":"ストアから以前の購入が返されたため、何も追加されず、請求もありません。アプリを開き直して、もう一度お試しください。",
 "your earlier purchase has arrived. You haven’t been charged again.":"以前の購入が届きました。追加の請求はありません。",
@@ -3961,7 +3962,8 @@ function merge(o){
 }
 function load(){ try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
 let saveT = 0;
-function save(){ clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 150); }
+function saveNow(){ clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+function save(){ clearTimeout(saveT); saveT = setTimeout(saveNow, 150); }
 
 let S, P, G, svc = null, tileEls = [], busy = false, hintPair = null, hintT = 0, sel = -1, paused = false, introOn = false;
 const leaving = new Set();
@@ -5886,18 +5888,25 @@ function buy(sku){
   buying = sku; buyButtons(); toast(APP.platform === 'android' ? 'Opening Google Play…' : 'Opening the App Store…');
   return APP.store.buy(sku).then(how => {
     if (how === 'already'){ S.plus = true; save(); renderTea(); renderWallet(); toast('Ken’s Club is already active on your account. You haven’t been charged again.', 6000); }
-    else if (how) grant(sku, true, how === 'owed');
+    else if (how === 'late') ;   // (an earlier purchase of it had been paid for: lateArrivals has handed it over)
+    else if (how) grant(sku, true);
     else $('toast').hidden = true;
     return !!how;
   }, e => {
     const kind = e && e.kind;
-    if (kind === 'pending') toast('This purchase is waiting for approval.', 5000);
+    if (kind === 'pending') toast('This purchase is waiting for approval. It’ll arrive here once it’s approved.', 6000);
     else if (kind === 'old') toast('The store sent back an earlier purchase, so nothing was added and you haven’t been charged. Close the app, open it and try again.', 8000);
     else toast('The purchase didn’t go through. Try again in a moment.', 4000);
     return false;
   }).then(done => { buying = ''; buyButtons(); renderShop(); return done; });
 }
-function grant(sku, real, owed){
+// Paid for, but the payment finished after the shop had moved on: a parent approved it, the connection dropped, the app was closed
+function lateArrivals(skus){
+  skus.forEach(sku => grant(sku, true, true));
+  toast(skus.map(sku => PRODUCTS[sku].name).join(' · ') + ': your earlier purchase has arrived. You haven’t been charged again.', 6000);
+  if (skus.includes('starter') && openId === 'sheetStarter'){ closeSheet(); openPuzzle('L' + S.level); }   // the offer is still open: it's settled now
+}
+function grant(sku, real, late){
   const p = PRODUCTS[sku];
   if (p.till){ S.till = (S.till || 0) + p.till; S.stats.tillPacks = (S.stats.tillPacks || 0) + 1; S.stats.tillBought = (S.stats.tillBought || 0) + p.till; renderResto(); }
   if (sku === 'wasabi5') S.wasabi += 5;
@@ -5906,9 +5915,8 @@ function grant(sku, real, owed){
   if (sku === 'starter'){ S.wasabi += 10; S.hints += 10; S.trialUntil = Math.max(S.trialUntil || 0, Date.now()) + 3 * 864e5; S.starterBought = true; renderTea(); }
   S.stats.iap += p.price;
   track('purchase', p.name + ' · $' + p.price.toFixed(2));
-  if (owed) toast(p.name + ': your earlier purchase has arrived. You haven’t been charged again.', 6000);
-  else toast(real ? p.name + ': thank you!' : p.name + ': simulated purchase, nothing charged');
-  renderShop(); renderWallet(); renderBiz(); save();
+  if (!late) toast(real ? p.name + ': thank you!' : p.name + ': simulated purchase, nothing charged');
+  renderShop(); renderWallet(); renderBiz(); saveNow();   // (at once, so what was paid for can't be lost if the app is closed)
 }
 let adTimer = 0, adFinish = null, adSkipFn = null;
 function showAd(kind, then, reward){
@@ -6032,6 +6040,7 @@ function bind(){
       if (info && typeof info.club === 'boolean' && !!S.plus !== info.club){ S.plus = info.club; save(); renderTea(); renderWallet(); }
       renderShop();
     });
+    if (APP.store && APP.store.onLate) APP.store.onLate(lateArrivals);
     // Android's back button closes an open sheet; otherwise the app goes to the background
     document.addEventListener('ken:back', e => { if (openId){ e.preventDefault(); if (closable) closeSheet(); } });
   }

@@ -33,6 +33,8 @@ The web game wrapped with [Capacitor](https://capacitorjs.com), the same code fo
 - **`test/app-check.cjs`** checks all of this in a browser, with stand-ins for the phone plugins.
 - **`test/purchase-check.cjs`** plays through every answer the App Store can give to a purchase, including an earlier
   transaction with no payment sheet (App Review, guideline 2.1(b)): nothing counts as a new purchase without one.
+  It also checks that whatever was paid for arrives, once, when the payment finishes later (a parent approves it, the
+  connection drops, the app is closed).
 
 Not tested yet: on real phones, against real store and ad accounts, and with Firebase. Those need the accounts below.
 

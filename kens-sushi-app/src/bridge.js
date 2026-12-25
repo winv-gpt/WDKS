@@ -78,29 +78,68 @@ const PRODUCT_IDS = {
   plus: 'kens_club_monthly', starter: 'starter_pack', wasabi5: 'wasabi_5', hints10: 'hints_10',
   yen40k: 'yen_40k', yen250k: 'yen_250k', yen600k: 'yen_600k', yen1500k: 'yen_1500k'
 };
-// Apple can answer a purchase with an EARLIER transaction and no payment sheet (one that was never closed off, or one
-// left on the account), and RevenueCat reports that as a success like any other. So the app remembers which
-// transactions it has seen (seen), and which purchases broke off part-way (owed), and a purchase only counts as a new
-// one when its transaction is new. test/purchase-check.cjs plays through every answer.
-const LEDGER = 'ken.purchases', OLD_MS = 10 * 60e3;
-const ledger = () => { try { return Object.assign({ seen: [], owed: {} }, JSON.parse(localStorage.getItem(LEDGER) || '{}')); } catch (e) { return { seen: [], owed: {} }; } };
-const noteLedger = f => { const l = ledger(); f(l); l.seen = l.seen.slice(-200); try { localStorage.setItem(LEDGER, JSON.stringify(l)); } catch (e) {} };
-// Both dates come from servers, so a phone with the wrong time can't make a new purchase look old. If either is missing, it counts as new.
-const isOld = r => {
-  const t = r.transaction || {}, bought = Date.parse(t.purchaseDate), now = Date.parse(r.customerInfo && r.customerInfo.requestDate);
-  return ledger().seen.includes(t.transactionIdentifier) || (bought && now ? now - bought > OLD_MS : false);
+// Every payment must reach the player exactly once, and nothing may arrive that they didn't just buy or ask for. Two
+// things make that hard. Apple can answer a purchase with an EARLIER transaction and no payment sheet, and RevenueCat
+// reports that as a success like any other. And a payment can finish after the purchase call has ended (a parent
+// approves it, the connection drops, the app is closed): RevenueCat then closes it off by itself, and it only shows up
+// in the purchase history. So the app keeps a ledger:
+//   tries: purchases this install asked for that haven't been settled. Only these can be delivered late. The history
+//          can also hold packs from an earlier install or another iPad (Restore purchases brings them in): not ours.
+//   given: payments that have been dealt with. tx is Apple's transaction ID, rc is RevenueCat's own ID for the same
+//          payment in the history. The two never match, so product and time tie them together.
+// All times here are the servers' (Apple's and RevenueCat's), so a phone with the wrong time makes no difference.
+// test/purchase-check.cjs plays through every case.
+const LEDGER = 'ken.purchases', SKEW = 30e3, HOUR = 36e5, SKU_OF = Object.fromEntries(Object.entries(PRODUCT_IDS).map(([sku, id]) => [id, sku]));
+const ledger = () => { let l = {}; try { l = JSON.parse(localStorage.getItem(LEDGER)) || {}; } catch (e) {} return { tries: l.tries || [], given: l.given || [] }; };
+const noteLedger = f => {
+  const l = ledger(), answer = f(l);
+  l.tries = l.tries.slice(-60); l.given = l.given.sort((a, b) => a.t - b.t).slice(-300);
+  try { localStorage.setItem(LEDGER, JSON.stringify(l)); } catch (e) {}
+  return answer;
 };
+const sameTime = (g, sku, t) => g.sku === sku && Math.abs(g.t - t) <= 2000;
+// Settles the unsettled purchase this payment belongs to, if there is one
+const claim = (l, sku, t) => { const i = l.tries.findIndex(a => a.sku === sku && t >= a.after && t <= a.until); return i >= 0 && !!l.tries.splice(i, 1); };
 const buyError = (kind, message) => Object.assign(new Error(message), { kind });
 function makeStore(){
   const rc = CFG.revenuecat || {}, key = platform === 'ios' ? rc.iosKey : rc.androidKey, entitlement = rc.entitlement || 'club';
   const products = {}, listeners = [];
-  let club = null, ready = null;
+  let club = null, ready = null, latest = null, serverTime = 0, deliver = null, working = 0;
   // Play subscriptions come back as "productId:basePlanId"
   const find = sku => { const id = PRODUCT_IDS[sku]; return id && (products[id] || Object.values(products).find(p => p.identifier.split(':')[0] === id)); };
   const setClub = info => {
     const on = !!(info && info.entitlements && info.entitlements.active && info.entitlements.active[entitlement]);
     if (on !== club){ club = on; listeners.forEach(f => { try { f({ club }); } catch (e) {} }); }
   };
+  // Everything RevenueCat says about this customer comes through here
+  const heard = info => { if (!info) return; latest = info; serverTime = Date.parse(info.requestDate) || serverTime; setClub(info); settle(); };
+  // Goes through the purchase history and hands over whatever was paid for but never delivered. Each payment is looked
+  // at once: delivered, or passed over for good. While a purchase is on its way this waits (now: don't wait), because
+  // the history can show that purchase before its own answer arrives.
+  const settle = now => {
+    if (!deliver || !latest || (working && !now)) return [];
+    const late = noteLedger(l => {
+      const out = [];
+      for (const h of latest.nonSubscriptionTransactions || []){
+        const sku = SKU_OF[h.productIdentifier], t = Date.parse(h.purchaseDate), rc = h.transactionIdentifier;
+        if (!sku || !t || l.given.some(g => g.rc === rc)) continue;
+        const mine = l.given.find(g => !g.rc && sameTime(g, sku, t));
+        if (mine){ mine.rc = rc; continue; }
+        if (claim(l, sku, t)) out.push(sku);
+        l.given.push({ sku, t, rc });
+      }
+      if (club && l.tries.some(a => a.sku === 'plus')){ l.tries = l.tries.filter(a => a.sku !== 'plus'); out.push('plus'); }
+      return out;
+    });
+    if (late.length) handOver(late);
+    return late;
+  };
+  const handOver = skus => { D.lastBuy = skus.map(k => PRODUCT_IDS[k]).join(', ') + ': earlier purchase delivered'; D.lastBuyBad = false; deliver(skus); };
+  // Is a purchase still waiting for approval, or for an answer that never came? (Not counting the ones that were cancelled.)
+  const waiting = sku => ledger().tries.some(a => !a.cancelled && a.until > Date.now() && (!sku || a.sku === sku));
+  // RevenueCat answers from its cache for a while. Without the cache it asks again, and first sends in any payment that was never closed off
+  const refresh = async () => { await within(Purchases.invalidateCustomerInfoCache(), 4000); heard((await within(Purchases.getCustomerInfo(), 8000)).customerInfo); };
+  const collect = () => { if (!working && waiting()) whenReady().then(refresh).catch(e => log('no news of a waiting purchase', why(e))); };
   const D = diag.store;
   // Asks the store for every product again, so products that appear later (App Store Connect can take a while) are picked up
   const loadProducts = async () => {
@@ -119,52 +158,82 @@ function makeStore(){
     try {
       await within(Purchases.configure({ apiKey: key }), 20000);
       await within(loadProducts(), 20000);
-      setClub((await within(Purchases.getCustomerInfo(), 20000)).customerInfo);
+      heard((await within(Purchases.getCustomerInfo(), 20000)).customerInfo);
     } catch (e) { D.state = 'error'; D.error = why(e); throw e; }
     D.state = 'ready';
-    Purchases.addCustomerInfoUpdateListener(setClub);
+    Purchases.addCustomerInfoUpdateListener(heard);
     listeners.forEach(f => { try { f({ club }); } catch (e) {} });   // prices are in: let the shop redraw
     log('store ready', Object.keys(products));
   };
   const whenReady = () => (ready = ready || start().catch(e => { ready = null; throw e; }));
-  whenReady().catch(e => log('store unavailable', e && e.message));
+  const purchase = async sku => {
+    const id = PRODUCT_IDS[sku], plus = sku === 'plus';
+    D.lastBuy = id + ': starting'; D.lastBuyBad = false;
+    try { await whenReady(); } catch (e) { D.lastBuy = id + ': the shop couldn’t start (' + why(e) + ')'; D.lastBuyBad = true; throw e; }
+    let p = find(sku);
+    if (!p){ await loadProducts().catch(() => {}); p = find(sku); }
+    if (!p){ D.lastBuy = id + ': the store didn’t return this product'; D.lastBuyBad = true; throw new Error('product not found: ' + sku); }
+    const forget = f => noteLedger(l => { l.tries = l.tries.filter(a => !f(a)); });
+    if (plus){   // look for a subscription first: Apple shows no payment sheet for one that's already running
+      try { await within(Purchases.syncPurchases(), 8000); heard((await within(Purchases.getCustomerInfo(), 8000)).customerInfo); } catch (e) { log('sync failed', why(e)); }
+      if (club){ forget(a => a.sku === 'plus'); D.lastBuy = id + ': already active'; return 'already'; }
+    } else {     // the last try may have been paid for after all: hand that over rather than charge twice
+      if (waiting(sku)) await refresh().catch(e => log('refresh failed', why(e)));
+      if (settle(true).includes(sku)) return 'late';
+    }
+    const tapped = Date.now(), at = { id: String(Math.random()), sku, after: (serverTime || tapped) - SKEW, until: Math.max(serverTime, tapped) + 30 * 24 * HOUR };
+    noteLedger(l => { l.tries.push(at); });   // before the payment sheet: the app can be closed at any moment from here on
+    try {
+      // an earlier transaction came back instead of a payment sheet: RevenueCat has now closed it off, so ask once more
+      for (let go = 0; go < 2; go++){
+        const r = await Purchases.purchaseStoreProduct({ product: p }), info = r.customerInfo || {}, tx = r.transaction || {}, t = Date.parse(tx.purchaseDate) || 0;
+        // paid before the tap? (if a date is missing, it counts as new)
+        const early = !!t && Date.parse(info.requestDate) - t > Date.now() - tapped + SKEW;
+        heard(r.customerInfo);
+        if (plus){
+          if (!early && !club) throw buyError('store', 'paid, but the entitlement “' + entitlement + '” isn’t active');
+          if (club){ forget(a => a.sku === 'plus'); D.lastBuy = id + (early ? ': already active' : ': bought'); return early ? 'already' : 'bought'; }
+        } else {
+          const how = noteLedger(l => {
+            // dealt with before? By Apple's ID, or by time if it was handed over from the history, unless the history
+            // holds another payment at that time that hasn't been dealt with: then it's that one
+            const other = (info.nonSubscriptionTransactions || []).some(h => h.productIdentifier === id && Math.abs(Date.parse(h.purchaseDate) - t) <= 2000 && !l.given.some(g => g.rc === h.transactionIdentifier));
+            const known = l.given.find(g => (g.tx ? g.tx === tx.transactionIdentifier : t && !other && sameTime(g, sku, t)));
+            if (known){ known.tx = tx.transactionIdentifier; return 'given'; }
+            if (early && !claim(l, sku, t)) return 'not ours';
+            l.tries = l.tries.filter(a => a.id !== at.id);
+            l.given.push({ sku, t: t || Date.now(), tx: tx.transactionIdentifier });
+            return early ? 'late' : 'bought';
+          });
+          if (how === 'bought'){ D.lastBuy = id + ': bought'; return how; }
+          if (how === 'late'){ handOver([sku]); return how; }
+        }
+        log('an earlier transaction came back, no payment sheet', id, tx.transactionIdentifier);
+      }
+      throw buyError('old', 'the store returned an earlier transaction and no payment sheet');
+    } catch (e) {
+      if (e && (e.userCancelled || (e.data && e.data.userCancelled) || String(e.code) === '1')){
+        // Apple can report a purchase as cancelled that is paid for a little later (new terms to accept, a card to confirm)
+        forget(a => a.id === at.id || (a.sku === sku && a.cancelled));
+        if (!plus) noteLedger(l => { l.tries.push(Object.assign(at, { cancelled: true, until: Math.max(serverTime, Date.now()) + HOUR })); });
+        D.lastBuy = id + ': cancelled'; return false;
+      }
+      D.lastBuy = id + ': ' + why(e); D.lastBuyBad = true;
+      if (e && String(e.code) === '20') throw buyError('pending', 'waiting for approval');
+      if (e && e.kind === 'old') forget(a => a.id === at.id);
+      throw e;
+    }
+  };
+  whenReady().then(collect).catch(e => log('store unavailable', e && e.message));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) collect(); });
+  window.addEventListener('online', collect);
   return {
     price: sku => { const p = find(sku); return p ? p.priceString : null; },
-    // 'bought': a new purchase, paid for just now · 'owed': an earlier one that had broken off, delivered now
+    // 'bought': a new purchase, paid for just now · 'late': an earlier one had been paid for and was handed over instead
     // 'already': Ken's Club is already active on this account · false: cancelled. Anything else throws (with a kind).
-    buy: async sku => {
-      const id = PRODUCT_IDS[sku];
-      D.lastBuy = id + ': starting'; D.lastBuyBad = false;
-      try { await whenReady(); } catch (e) { D.lastBuy = id + ': the shop couldn’t start (' + why(e) + ')'; D.lastBuyBad = true; throw e; }
-      let p = find(sku);
-      if (!p){ await loadProducts().catch(() => {}); p = find(sku); }
-      if (!p){ D.lastBuy = id + ': the store didn’t return this product'; D.lastBuyBad = true; throw new Error('product not found: ' + sku); }
-      if (sku === 'plus'){   // look for a subscription first: Apple shows no payment sheet for one that's already running
-        try { await within(Purchases.syncPurchases(), 8000); setClub((await within(Purchases.getCustomerInfo(), 8000)).customerInfo); } catch (e) { log('sync failed', why(e)); }
-        if (club){ D.lastBuy = id + ': already active'; return 'already'; }
-      }
-      try {
-        // an earlier transaction came back instead of a payment sheet: RevenueCat has now closed it off, so ask once more
-        for (let go = 0; go < 2; go++){
-          const r = await Purchases.purchaseStoreProduct({ product: p }), tx = (r.transaction || {}).transactionIdentifier;
-          const old = isOld(r), seen = ledger().seen.includes(tx), owed = !!ledger().owed[sku];
-          noteLedger(l => { if (tx && !seen) l.seen.push(tx); if (!old || !seen) delete l.owed[sku]; });
-          setClub(r.customerInfo);
-          if (!old && sku === 'plus' && !club) throw buyError('store', 'paid, but the entitlement “' + entitlement + '” isn’t active');
-          if (!old){ D.lastBuy = id + ': bought'; return 'bought'; }
-          if (sku === 'plus' && club){ D.lastBuy = id + ': already active'; return 'already'; }
-          if (sku !== 'plus' && owed && !seen){ D.lastBuy = id + ': earlier purchase delivered'; return 'owed'; }
-          log('an earlier transaction came back, no payment sheet', id, tx);
-        }
-        throw buyError('old', 'the store returned an earlier transaction and no payment sheet');
-      } catch (e) {
-        if (e && (e.userCancelled || (e.data && e.data.userCancelled) || String(e.code) === '1')){ D.lastBuy = id + ': cancelled'; return false; }
-        D.lastBuy = id + ': ' + why(e); D.lastBuyBad = true;
-        if (e && String(e.code) === '20') throw buyError('pending', 'waiting for approval');
-        if (!(e && e.kind)) noteLedger(l => { l.owed[sku] = 1; });
-        throw e;
-      }
-    },
+    buy: async sku => { working++; try { return await purchase(sku); } finally { working--; settle(); } },
+    // Hands over purchases that finished later: f gets the shop items
+    onLate: f => { deliver = f; setTimeout(settle, 0); },
     recheck: async () => { await whenReady(); if (D.missing && D.missing.length) await loadProducts(); },
     rows: () => {
       const r = [];
@@ -180,7 +249,7 @@ function makeStore(){
       if (D.lastBuy) r.push(['Last purchase', D.lastBuy, !!D.lastBuyBad]);
       return r;
     },
-    restore: async () => { await whenReady(); setClub((await Purchases.restorePurchases()).customerInfo); return { club: !!club }; },
+    restore: async () => { await whenReady(); heard((await Purchases.restorePurchases()).customerInfo); return { club: !!club }; },
     onChange: f => { listeners.push(f); if (club !== null) f({ club }); }
   };
 }
