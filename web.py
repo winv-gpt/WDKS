@@ -22,6 +22,7 @@ TOPIC_LABELS = {
 
 # Which page action each feedback button in interests.yaml (presentation.feedback_buttons) performs.
 FEEDBACK_KINDS = {"👍": "like", "👎": "meh"}
+KEY_NEWS_SHOWN = 6   # newest alerts shown under Key news; older ones in the window sit behind "More key news"
 DEFAULT_BUTTONS = [{"label": "👍", "meaning": "more like this"}, {"label": "👎", "meaning": "less like this"}]
 
 
@@ -71,6 +72,15 @@ h2 { font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(-
 .fb .chip:has(input:checked) { background:var(--chip-on); border-color:var(--accent); }
 .fb .chip:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
 .empty { color:var(--muted); }
+.quiet { color:var(--muted); font-size:14px; margin:0; }
+.earlier { margin-top:10px; }
+.earlier summary { display:inline-flex; align-items:center; gap:6px; cursor:pointer; list-style:none; min-height:36px;
+                   color:var(--muted); font-size:13.5px; }
+.earlier summary:hover { color:var(--text); }
+.earlier summary::-webkit-details-marker { display:none; }
+.earlier summary::after { content:"▾"; font-size:12px; }
+.earlier[open] summary::after { content:"▴"; }
+.earlier > div { margin-top:8px; }
 header nav a, footer a { color:var(--accent); text-decoration:none; font-size:14px; }
 footer { margin-top:36px; padding-top:16px; border-top:1px solid var(--line); }
 footer ul { list-style:none; padding:0; margin:8px 0 0; display:flex; flex-direction:column; gap:6px; }
@@ -328,9 +338,12 @@ def _markets(rows: List[MarketRow], container: str) -> str:
 
 def render(title: str, generated: datetime, alerts: List[Story], digest: Dict[str, List[Story]],
            interests: dict, earlier: List[Tuple[str, str]] = (), home: str = "",
-           repo: str = "", markets: Optional[List[MarketRow]] = None) -> str:
+           repo: str = "", markets: Optional[List[MarketRow]] = None, past_alerts: List[Story] = (),
+           earlier_stories: Optional[Dict[str, List[Story]]] = None) -> str:
     """`earlier`: (label, href) links to previous briefings. `home`: link back to the latest one.
-    `repo`: owner/name that receives feedback issues and runs the bot. `markets`: rows for the Markets section."""
+    `repo`: owner/name that receives feedback issues and runs the bot. `markets`: rows for the Markets section.
+    `past_alerts`: alerts from earlier briefings in the history window, shown under Key news after this
+    briefing's. `earlier_stories`: other stories from that window by topic, behind each section's Earlier button."""
     tz = ZoneInfo(interests["owner"]["timezone"])
     presentation = interests["presentation"]
     page = presentation["webpage"]
@@ -339,23 +352,43 @@ def render(title: str, generated: datetime, alerts: List[Story], digest: Dict[st
     threshold = thresholds(interests)[0]
     container = "grid" if page.get("layout", "cards") == "cards" else "list"
 
+    days = page.get("history_days", 3)
+    window = f"past {days:g} day{'s' if days != 1 else ''}"
+    earlier_stories = earlier_stories or {}
     sections = []
-    if alerts:
-        cards = "".join(_card(s, tz, threshold, show, buttons, with_topic=True) for s in alerts)
-        sections.append(f'<h2>🚨 Alerts</h2><div class="{container}">{cards}</div>')
+    key_news = list(alerts) + list(past_alerts)
+    if key_news:
+        top, rest = key_news[:KEY_NEWS_SHOWN], key_news[KEY_NEWS_SHOWN:]
+        body = f'<div class="{container}">{"".join(_card(s, tz, threshold, show, buttons, with_topic=True) for s in top)}</div>'
+        if rest:
+            cards = "".join(_card(s, tz, threshold, show, buttons, with_topic=True) for s in rest)
+            body += (f'<details class="earlier"><summary>More key news ({len(rest)})</summary>'
+                     f'<div class="{container}">{cards}</div></details>')
+        sections.append(f'<h2>🚨 Key news · {window}</h2>{body}')
     order = list(digest)
+    order += [t for t in earlier_stories if t not in order]
     if "markets" not in order:
         order.append("markets")
-    has_news = bool(alerts)
+    has_new = bool(alerts)
     for topic in order:
         if topic == "markets":
             sections.append(_markets(markets or [], container))
-        elif digest.get(topic):
-            has_news = True
-            cards = "".join(_card(s, tz, threshold, show, buttons) for s in digest[topic])
-            sections.append(f'<h2>{html.escape(label(topic))}</h2><div class="{container}">{cards}</div>')
-    if not has_news:
-        sections.insert(0, '<p class="empty">No new stories worth your time since the last briefing.</p>')
+            continue
+        current, older = digest.get(topic) or [], earlier_stories.get(topic) or []
+        if not current and not older:
+            continue
+        has_new = has_new or bool(current)
+        body = (f'<div class="{container}">{"".join(_card(s, tz, threshold, show, buttons) for s in current)}</div>'
+                if current else '<p class="quiet">Nothing new in this briefing.</p>')
+        if older:
+            cards = "".join(_card(s, tz, threshold, show, buttons) for s in older)
+            body += (f'<details class="earlier"><summary>Earlier · {window} ({len(older)})</summary>'
+                     f'<div class="{container}">{cards}</div></details>')
+        sections.append(f'<h2>{html.escape(label(topic))}</h2>{body}')
+    if not has_new:
+        note = (f" Key news and each section's Earlier button cover the {window}." if key_news or earlier_stories
+                else "")
+        sections.insert(0, f'<p class="empty">No new stories worth your time since the last briefing.{note}</p>')
 
     fetch_now = ""
     if page.get("fetch_now_button") and repo:

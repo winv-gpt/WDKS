@@ -115,6 +115,7 @@ presentation:
     layout: cards            # or: list
     fetch_now_button: false  # true shows a "Fetch now" button that opens GitHub's Run workflow page
     show_previous_briefings: false   # earlier briefings section removed
+    history_days: 3          # Key news and each section's "Earlier" button cover this many days
     sections_order: [chelsea_fc, premier_league, big_tech, global_payments,
                      thailand_headlines, thai_politics, global_news, ironman,
                      markets]
