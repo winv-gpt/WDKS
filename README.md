@@ -11,6 +11,8 @@ Each run:
 
 For a fresh briefing outside the schedule, open GitHub's *Actions → News briefing* page and tap **Run workflow** (then the green **Run workflow** button). Reload the page about 3 minutes later. Setting `fetch_now_button: true` in `interests.yaml` puts a **↻ Fetch now** shortcut to that page at the top of the briefing.
 
+**Catching up:** the top **Key news** section lists the alerts from the past 3 days, not just the latest briefing. Under each section, **Earlier · past 3 days (N)** opens that section's other stories from those days. If you only visit every day or two, nothing important ages out before you see it. Set the window with `history_days` in `interests.yaml`.
+
 ## Markets
 
 The last section shows a 12-month chart for each instrument under `markets:` in `interests.yaml` (prices from Yahoo Finance, with the past quarter shaded), its 1-day / 3-month / 12-month change, and a short note (60 words max) from Claude on what drove the past quarter's move, based only on news headlines and linking to them. A `group:` (like *Payments stocks*) is shown as one compact row of % changes. If Yahoo has no price history for an instrument (it has none for SET50), its `fallback:` is used instead: here the TDEX ETF, which tracks SET50, rescaled to SET50's latest value and labelled as approximate. Market data and notes refresh once a day, so the evening digest reuses the morning's (unless you change the `instruments` list).

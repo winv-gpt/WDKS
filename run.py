@@ -12,7 +12,7 @@ import os
 import warnings
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Tuple
 from zoneinfo import ZoneInfo
 
 warnings.filterwarnings("ignore", message=".*OpenSSL.*")  # harmless urllib3 notice on macOS Python
@@ -29,7 +29,7 @@ STATE_FILE = ROOT / "state" / "state.json"
 MARKETS_FILE = ROOT / "state" / "markets.json"   # today's market prices and summaries (refreshed daily)
 SITE_DIR = ROOT / "site"
 ARCHIVE_DIR = ROOT / "state" / "archive"   # past briefings, carried between runs with the state
-KEEP_SENT_DAYS = 7
+KEEP_SENT_DAYS = 7          # also how long shown stories are kept for Key news and "Earlier"
 MAX_LOOKBACK = timedelta(hours=36)
 
 log = logging.getLogger("newsbot")
@@ -51,19 +51,48 @@ def load_state() -> dict:
     return {"last_run": None, "sent": {}, "seen": {}}
 
 
-def save_state(state: dict, stories: List[Story], checked: List[str], now: datetime, alerts_today: dict):
+def save_state(state: dict, alerts: List[Story], digest_stories: List[Story], checked: List[str], now: datetime,
+               alerts_today: dict):
     """`sent`: items shown on the page (their headlines feed dedupe). `seen`: every item already scored.
+    `history`: the stories shown, for Key news and each section's "Earlier" list on later pages.
     `alerts_today`: {"date", "count"} of alerts shown today, for the daily alert cap."""
     cutoff = (now - timedelta(days=KEEP_SENT_DAYS)).isoformat()
     sent = {k: v for k, v in state["sent"].items() if v["at"] >= cutoff}
     seen = {k: v for k, v in state.get("seen", {}).items() if v >= cutoff}
-    for s in stories:
+    history = [h for h in state.get("history", []) if h["shown_at"] >= cutoff]
+    for s in alerts + digest_stories:
         for item_id in s.item_ids:
             sent[item_id] = {"at": now.isoformat(), "headline": s.headline}
+    history += [_to_history(s, now, alert=True) for s in alerts]
+    history += [_to_history(s, now, alert=False) for s in digest_stories]
     seen.update({i: now.isoformat() for i in checked})
     STATE_FILE.parent.mkdir(exist_ok=True)
     STATE_FILE.write_text(json.dumps({"last_run": now.isoformat(), "sent": sent, "seen": seen,
-                                      "alerts_today": alerts_today}, ensure_ascii=False, indent=1))
+                                      "history": history, "alerts_today": alerts_today},
+                                     ensure_ascii=False, indent=1))
+
+
+def _to_history(s: Story, now: datetime, alert: bool) -> dict:
+    return {"id": s.id, "topic": s.topic, "score": s.score, "headline": s.headline, "summary": s.summary,
+            "link": s.link, "sources": s.sources, "item_ids": s.item_ids,
+            "published": s.published.isoformat() if s.published else None,
+            "shown_at": now.isoformat(), "alert": alert}
+
+
+def recent_history(state: dict, now: datetime, days: float) -> Tuple[List[Story], Dict[str, List[Story]]]:
+    """Stories shown in the past `days`, newest first: (alerts, other stories by topic)."""
+    cutoff = (now - timedelta(days=days)).isoformat()
+    alerts, by_topic = [], {}
+    for h in sorted(state.get("history", []), key=lambda h: h["shown_at"], reverse=True):
+        if h["shown_at"] < cutoff:
+            continue
+        s = Story(h["id"], h["topic"], h["score"], h["headline"], h["summary"], h["link"], h["sources"],
+                  datetime.fromisoformat(h["published"]) if h["published"] else None, h["item_ids"])
+        if h["alert"]:
+            alerts.append(s)
+        else:
+            by_topic.setdefault(s.topic, []).append(s)
+    return alerts, by_topic
 
 
 def stock_stories(interests: dict, sent: dict) -> List[Story]:
@@ -154,10 +183,12 @@ def briefing_title(interests: dict, local: datetime) -> str:
 
 
 def write_site(title: str, slug: str, now: datetime, alerts, digest, interests: dict,
-               market_rows: List[markets.MarketRow]):
-    """Rebuild site/. With show_previous_briefings on, also archive this briefing and link the last 7 days."""
+               market_rows: List[markets.MarketRow], past_alerts: List[Story] = (),
+               earlier: Dict[str, List[Story]] = None):
+    """Rebuild site/. With show_previous_briefings on, also archive this briefing and link the last 7 days.
+    `past_alerts` / `earlier`: stories from earlier briefings in the history window (see recent_history)."""
     repo = os.environ.get("GITHUB_REPOSITORY") or "winv-gpt/NewsAggregator"
-    common = dict(repo=repo, markets=market_rows)
+    common = dict(repo=repo, markets=market_rows, past_alerts=list(past_alerts), earlier_stories=earlier or {})
     shutil.rmtree(SITE_DIR, ignore_errors=True)
     SITE_DIR.mkdir()
     if not interests["presentation"]["webpage"].get("show_previous_briefings", True):
@@ -173,16 +204,16 @@ def write_site(title: str, slug: str, now: datetime, alerts, digest, interests: 
         if old.stem < cutoff:
             old.unlink()
 
-    earlier = []
+    earlier_links = []
     for f in sorted(ARCHIVE_DIR.glob("*.html"), reverse=True):
         if f.stem != slug:
             day, part = f.stem.rsplit("-", 1)
-            earlier.append((f"{datetime.strptime(day, '%Y-%m-%d'):%a %d %b} · {part}", f"archive/{f.name}"))
+            earlier_links.append((f"{datetime.strptime(day, '%Y-%m-%d'):%a %d %b} · {part}", f"archive/{f.name}"))
 
     shutil.copytree(ARCHIVE_DIR, SITE_DIR / "archive")
-    (SITE_DIR / "index.html").write_text(web.render(title, now, alerts, digest, interests, earlier=earlier,
+    (SITE_DIR / "index.html").write_text(web.render(title, now, alerts, digest, interests, earlier=earlier_links,
                                                     **common))
-    log.info("webpage written to %s (%d earlier briefings)", SITE_DIR / "index.html", len(earlier))
+    log.info("webpage written to %s (%d earlier briefings)", SITE_DIR / "index.html", len(earlier_links))
 
 
 def main():
@@ -233,11 +264,13 @@ def main():
     market_cache = json.loads(MARKETS_FILE.read_text()) if MARKETS_FILE.exists() else None
     market_rows, market_cache = markets.build(interests, market_cache, today, fake=args.fake_scores)
 
+    days = interests["presentation"]["webpage"].get("history_days", 3)
+    past_alerts, earlier = recent_history(state, now, days)
     part = "morning" if local.hour < 12 else "evening"
     write_site(briefing_title(interests, local), f"{today}-{part}",
-               now, alerts, digest, interests, market_rows)
+               now, alerts, digest, interests, market_rows, past_alerts, earlier)
     if not args.preview:
-        save_state(state, shown, checked, now, {"date": today, "count": so_far + len(alerts)})
+        save_state(state, alerts, shown[len(alerts):], checked, now, {"date": today, "count": so_far + len(alerts)})
         if market_cache:
             MARKETS_FILE.write_text(json.dumps(market_cache, ensure_ascii=False))
 
