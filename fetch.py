@@ -35,11 +35,15 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
+# Google News editions: the US one finds almost nothing from Thai-language sites, so those use "th".
+GOOGLE_EDITIONS = {"en": "hl=en-US&gl=US&ceid=US:en", "th": "hl=th&gl=TH&ceid=TH:th"}
+
+
 def _feed_url(spec: dict) -> str:
     if "url" in spec:
         return spec["url"]
     q = quote_plus(f'{spec["google"]} when:{spec.get("when", "1d")}')
-    return f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en"
+    return f"https://news.google.com/rss/search?q={q}&{GOOGLE_EDITIONS[spec.get('lang', 'en')]}"
 
 
 def _published(entry) -> Optional[datetime]:
@@ -74,7 +78,7 @@ def fetch_source(name: str, spec: dict, since: datetime) -> List[Item]:
             outlet = entry.get("source", {}).get("title")
             if outlet:
                 title = title.removesuffix(f" - {outlet}")
-                source = outlet
+                source = spec.get("outlet") or outlet   # `outlet:` names it when Google's name is unclear
         if len(title) < 15:  # e.g. bare site names from Google News
             continue
         summary = _clean(entry.get("summary", ""))

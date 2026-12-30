@@ -1,6 +1,8 @@
 # feeds.yaml — maps each source name used in interests.yaml to where it is fetched from.
 #   url:    an RSS/Atom feed
 #   google: a Google News search (for sites with no feed of their own)
+#           lang: th   searches Google News's Thai edition (the default US edition misses Thai-language sites)
+#           outlet: X  the source name shown on the page, instead of Google's (which may be Thai or a domain)
 # To add a source: add an entry here, then use its name in interests.yaml.
 
 # --- Football ---
@@ -17,9 +19,9 @@ Khaosod English:        { url: "https://www.khaosodenglish.com/feed/" }
 The Nation Thailand:    { google: "site:nationthailand.com" }
 
 # --- Thailand (Thai language, translated) ---
-Thairath:               { google: "site:thairath.co.th" }   # its RSS blocks GitHub servers
+Thairath:               { google: "site:thairath.co.th", lang: th, outlet: Thairath }   # its RSS blocks GitHub servers
 Matichon:               { url: "https://www.matichon.co.th/feed" }
-Prachachat:             { url: "https://www.prachachat.net/feed" }
+Prachachat:             { google: "site:prachachat.net", lang: th, outlet: Prachachat }   # its RSS stopped updating on 14 Dec 2026
 
 # --- Triathlon ---
 ironman.com news:       { google: "IRONMAN triathlon" }
