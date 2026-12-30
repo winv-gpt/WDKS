@@ -75,7 +75,8 @@ h2 { font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(-
 .quiet { color:var(--muted); font-size:14px; margin:0; }
 .earlier { margin-top:10px; }
 .earlier summary { display:inline-flex; align-items:center; gap:6px; cursor:pointer; list-style:none; min-height:36px;
-                   color:var(--accent); font-size:14px; font-weight:600; }
+                   color:var(--muted); font-size:13.5px; }
+.earlier summary:hover { color:var(--text); }
 .earlier summary::-webkit-details-marker { display:none; }
 .earlier summary::after { content:"▾"; font-size:12px; }
 .earlier[open] summary::after { content:"▴"; }
